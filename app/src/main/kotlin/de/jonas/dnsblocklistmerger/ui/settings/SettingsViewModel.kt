@@ -29,12 +29,12 @@ class SettingsViewModel(
         viewModelScope.launch { repo.setTheme(mode) }
     }
 
-    /** Saves size and weights together and recomputes the output once. */
+    /** Saves size and weights together, then refreshes so the FRITZ!Box gets a list built with them. */
     fun saveOutput(maxKb: Int, a: Int, b: Int) {
         viewModelScope.launch {
             repo.setOutput(maxKb, a, b)
-            controller.recompute()
-            controller.message("Gespeichert, Ausgabe wird neu berechnet")
+            controller.refreshWithNewSettings()
+            controller.message("Gespeichert, Liste wird neu erzeugt")
         }
     }
 
