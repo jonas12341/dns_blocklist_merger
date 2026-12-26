@@ -14,6 +14,8 @@ import de.jonas.dnsblocklistmerger.OutputPublisher
 import de.jonas.dnsblocklistmerger.data.SettingsRepository
 import de.jonas.dnsblocklistmerger.download.Refresher
 import de.jonas.dnsblocklistmerger.smb.SmbWriteException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
@@ -28,7 +30,15 @@ class UpdateFlow(
 ) {
     data class Report(val failedLists: Int, val entries: Int, val written: Boolean, val writeError: String?)
 
-    suspend fun run(): Report {
+    private val mutex = Mutex()
+
+    /** Runs one at a time, also across worker and UI. [onStart] is called once it is this call's turn, before any setting is read. */
+    suspend fun run(onStart: () -> Unit = {}): Report = mutex.withLock {
+        onStart()
+        load()
+    }
+
+    private suspend fun load(): Report {
         val summary = refresher.refreshAll()
         if (settings.current().smbPath.isBlank()) {
             return Report(summary.failed, summary.result.entries.size, written = false, writeError = null)

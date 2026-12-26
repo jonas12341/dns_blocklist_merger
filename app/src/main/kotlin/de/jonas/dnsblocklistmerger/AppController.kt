@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Runs the long jobs (refresh, recompute, writing the file) one at a time in an
@@ -23,7 +24,7 @@ class AppController(
     private val lists: BlocklistRepository,
     private val settings: SettingsRepository,
     private val publisher: OutputPublisher,
-    private val update: suspend () -> UpdateFlow.Report,
+    private val update: suspend (onStart: () -> Unit) -> UpdateFlow.Report,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val mutex = Mutex()
@@ -55,9 +56,22 @@ class AppController(
         }
     }
 
+    private val followUpQueued = AtomicBoolean(false)
+
     /** Same flow as the daily run: load, recompute, write to the FRITZ!Box when a path is set. */
-    fun refresh() = launchJob("Listen werden geladen …") {
-        val r = update()
+    fun refresh() = launchJob(REFRESH_LABEL) { runRefresh() }
+
+    /**
+     * Refresh after size or weights changed. A running refresh may have read the old values, so this one
+     * waits for it; further calls while it waits are covered by it.
+     */
+    fun refreshWithNewSettings() {
+        if (!followUpQueued.compareAndSet(false, true)) return
+        launchJob(REFRESH_LABEL) { runRefresh { followUpQueued.set(false) } }
+    }
+
+    private suspend fun runRefresh(onStart: () -> Unit = {}) {
+        val r = update(onStart)
         val parts = mutableListOf("${r.entries} Einträge")
         if (r.failedLists > 0) parts += "${r.failedLists} Liste(n) mit Fehler"
         when {
@@ -95,5 +109,9 @@ class AppController(
         val out = open(target) ?: throw java.io.IOException("Datei lässt sich nicht öffnen")
         out.use { it.write(content) }
         message("Gespeichert (${content.size / 1024} KB)")
+    }
+
+    private companion object {
+        const val REFRESH_LABEL = "Listen werden geladen …"
     }
 }
